@@ -1,101 +1,545 @@
 import SwiftUI
+import UIKit
+
+// MARK: - App
 
 @main
 struct ReportHelperApp: App {
-    var body: some Scene {
-        WindowGroup { ContentView() }
-    }
-}
+    @StateObject private var store = HistoryStore()
 
-// MARK: - Grok'u hazır prompt ile açar (X uygulaması kuruluysa içinde açılır)
-func openGrok(_ prompt: String) {
-    var comps = URLComponents(string: "https://x.com/i/grok")!
-    comps.queryItems = [URLQueryItem(name: "text", value: prompt)]
-    if let url = comps.url { UIApplication.shared.open(url) }
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+                .environmentObject(store)
+        }
+    }
 }
 
 struct ContentView: View {
     var body: some View {
         TabView {
-            UserTab()
-                .tabItem { Label("Kullanıcı", systemImage: "person.text.rectangle") }
-            TweetTab()
-                .tabItem { Label("Tweet URL", systemImage: "link") }
+            ScanView()
+                .tabItem { Label("Tarama", systemImage: "person.text.rectangle") }
+            TweetView()
+                .tabItem { Label("Tweet", systemImage: "link") }
+            HistoryView()
+                .tabItem { Label("Geçmiş", systemImage: "clock.arrow.circlepath") }
+            SettingsView()
+                .tabItem { Label("Ayarlar", systemImage: "gearshape") }
+        }
+        .tint(.indigo)
+    }
+}
+
+// MARK: - Modeller
+
+enum ReportLanguage: String, CaseIterable, Identifiable {
+    case tr, en
+    var id: String { rawValue }
+    var label: String { self == .tr ? "Türkçe" : "English" }
+    var promptName: String { self == .tr ? "Türkçe" : "İngilizce" }
+}
+
+enum ReportCategory: String, CaseIterable, Identifiable, Codable {
+    case hateful = "Nefret dolu davranış"
+    case harassment = "Taciz"
+    case violent = "Şiddet içeren konuşma"
+    case spam = "Spam"
+    case other = "Diğer"
+
+    var id: String { rawValue }
+
+    var icon: String {
+        switch self {
+        case .hateful: return "hand.raised.fill"
+        case .harassment: return "exclamationmark.bubble.fill"
+        case .violent: return "flame.fill"
+        case .spam: return "tray.full.fill"
+        case .other: return "ellipsis.circle.fill"
         }
     }
 }
 
-// MARK: - 1) Kullanıcı adı -> Grok tweet taraması
-struct UserTab: View {
+enum ScanTopic: String, CaseIterable, Identifiable {
+    case profanity = "Küfür / hakaret"
+    case threat = "Tehdit"
+    case racism = "Irkçılık"
+    case hate = "Nefret söylemi"
+    case harassment = "Taciz"
+
+    var id: String { rawValue }
+}
+
+struct ReportItem: Identifiable, Codable, Equatable {
+    var id = UUID()
+    var tweetURL: String
+    var category: ReportCategory
+    var text: String
+    var date = Date()
+    var done = false
+}
+
+// MARK: - Geçmiş deposu (UserDefaults)
+
+final class HistoryStore: ObservableObject {
+    @Published var items: [ReportItem] = [] {
+        didSet { save() }
+    }
+
+    private let key = "report_history_v2"
+
+    init() {
+        load()
+    }
+
+    func add(url: String, category: ReportCategory, text: String) {
+        items.insert(ReportItem(tweetURL: url, category: category, text: text), at: 0)
+    }
+
+    func toggle(_ id: UUID) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].done.toggle()
+    }
+
+    func delete(_ id: UUID) {
+        items.removeAll { $0.id == id }
+    }
+
+    func clear() {
+        items.removeAll()
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(items) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private func load() {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let decoded = try? JSONDecoder().decode([ReportItem].self, from: data) else { return }
+        items = decoded
+    }
+}
+
+// MARK: - Yardımcılar
+
+enum Haptics {
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+    static func tap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+}
+
+func copyToClipboard(_ text: String) {
+    UIPasteboard.general.string = text
+    Haptics.success()
+}
+
+extension String {
+    /// Kelime sınırından keserek verilen karakter sınırına kısaltır.
+    func shortened(to limit: Int) -> String {
+        guard count > limit else { return self }
+        let cut = String(prefix(limit - 1))
+        if let idx = cut.lastIndex(of: " "),
+           cut.distance(from: cut.startIndex, to: idx) > limit / 2 {
+            return String(cut[..<idx]) + "…"
+        }
+        return cut + "…"
+    }
+}
+
+/// Tweet linkini doğrular ve takip parametrelerini (?s=20 vb.) temizler.
+func cleanTweetURL(_ raw: String) -> String? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard var comps = URLComponents(string: trimmed),
+          let host = comps.host?.lowercased() else { return nil }
+    let hosts = ["x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"]
+    guard hosts.contains(host), comps.path.contains("/status/") else { return nil }
+    comps.query = nil
+    comps.fragment = nil
+    return comps.url?.absoluteString
+}
+
+enum Grok {
+    /// Prompt'u panoya kopyalar (yedek olarak) ve hazır metinle Grok'u açar.
+    static func open(prompt: String) {
+        UIPasteboard.general.string = prompt
+        Haptics.success()
+        let encoded = prompt.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        var comps = URLComponents(string: "https://x.com/i/grok")!
+        comps.percentEncodedQuery = "text=" + encoded
+        if let url = comps.url {
+            UIApplication.shared.open(url)
+        }
+    }
+}
+
+enum PromptBuilder {
+    static func userScan(username: String, topics: Set<ScanTopic>, count: Int, lang: ReportLanguage) -> String {
+        let topicList = ScanTopic.allCases
+            .filter { topics.contains($0) }
+            .map { $0.rawValue.lowercased() }
+            .joined(separator: ", ")
+        return """
+        @\(username) kullanıcısının herkese açık son \(count) tweetini incele. \
+        Yalnızca şunları içerenleri bul: \(topicList). \
+        Her biri için şunları yaz: tweet linki, kısa alıntı, X rapor kategorisi \
+        (Nefret dolu davranış / Taciz / Şiddet içeren konuşma / vb.) ve en fazla 250 karakterlik \
+        \(lang.promptName) rapor açıklaması. \
+        ÖNEMLİ: Var olmayan tweet, link veya alıntı UYDURMA. Emin olmadığın tweeti listeleme. \
+        Uygun tweet bulamazsan sadece "Bulunamadı" yaz.
+        """
+    }
+
+    static func tweet(url: String, category: ReportCategory, lang: ReportLanguage) -> String {
+        return """
+        Şu tweeti incele: \(url)
+        Seçtiğim rapor kategorisi: \(category.rawValue). Tweet bu kategoriye gerçekten uyuyorsa, \
+        rapor açıklama alanına yazılacak, en fazla 250 karakterlik, net ve olgusal bir \
+        \(lang.promptName) metin yaz. Uymuyorsa bunu açıkça belirt ve en uygun kategoriyi söyle. \
+        Tweeti göremiyorsan uydurma, göremediğini söyle.
+        """
+    }
+}
+
+// MARK: - Görünüm bileşenleri
+
+struct AppBackground: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        LinearGradient(
+            colors: scheme == .dark
+                ? [Color(red: 0.05, green: 0.07, blue: 0.15), Color(red: 0.11, green: 0.06, blue: 0.20)]
+                : [Color(red: 0.92, green: 0.95, blue: 1.0), Color(red: 0.97, green: 0.93, blue: 1.0)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        .ignoresSafeArea()
+    }
+}
+
+struct Card<Content: View>: View {
+    let title: String
+    let icon: String
+    let content: Content
+
+    init(_ title: String, icon: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.icon = icon
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+struct HeroHeader: View {
+    let icon: String
+    let title: String
+    let subtitle: String
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Image(systemName: icon)
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 54, height: 54)
+                .background(
+                    LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title3.weight(.bold))
+                Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                LinearGradient(colors: [.indigo, .purple], startPoint: .leading, endPoint: .trailing),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+    }
+}
+
+struct SecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(Color.indigo)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 11)
+            .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+    }
+}
+
+struct Chip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            HStack(spacing: 5) {
+                if selected {
+                    Image(systemName: "checkmark").font(.caption.weight(.bold))
+                }
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity)
+            .background(selected ? Color.indigo : Color(.secondarySystemBackground), in: Capsule())
+            .foregroundStyle(selected ? Color.white : Color.primary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct CounterRing: View {
+    let count: Int
+    let limit: Int
+
+    private var progress: Double { min(Double(count) / Double(limit), 1) }
+    private var color: Color {
+        if count > limit { return .red }
+        if count > limit - 30 { return .orange }
+        return .green
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.2), lineWidth: 4)
+            Circle()
+                .trim(from: 0, to: progress)
+                .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            Text("\(limit - count)")
+                .font(.caption2.monospacedDigit().weight(.semibold))
+                .foregroundStyle(color)
+        }
+        .frame(width: 38, height: 38)
+        .animation(.easeOut(duration: 0.2), value: count)
+    }
+}
+
+struct InputBox: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(12)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+extension View {
+    func inputBox() -> some View { modifier(InputBox()) }
+
+    func toast(_ message: Binding<String?>) -> some View {
+        modifier(ToastModifier(message: message))
+    }
+}
+
+struct ToastModifier: ViewModifier {
+    @Binding var message: String?
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let text = message {
+                    Text(text)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.1)))
+                        .padding(.bottom, 20)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .task(id: text) {
+                            try? await Task.sleep(nanoseconds: 1_800_000_000)
+                            withAnimation { message = nil }
+                        }
+                }
+            }
+            .animation(.spring(), value: message)
+    }
+}
+
+// MARK: - 1) Kullanıcı taraması
+
+struct ScanView: View {
+    @AppStorage("lang") private var langRaw = ReportLanguage.tr.rawValue
+    @AppStorage("scanCount") private var scanCount = 20
+
     @State private var username = ""
+    @State private var topics: Set<ScanTopic> = Set(ScanTopic.allCases)
     @State private var reply = ""
+    @State private var toast: String?
 
-    var cleanName: String {
-        username.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "@", with: "")
+    private var lang: ReportLanguage { ReportLanguage(rawValue: langRaw) ?? .tr }
+
+    private var cleanName: String {
+        username
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "@", with: "")
+    }
+
+    private var canSend: Bool { !cleanName.isEmpty && !topics.isEmpty }
+
+    private var prompt: String {
+        PromptBuilder.userScan(username: cleanName, topics: topics, count: scanCount, lang: lang)
     }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("Kullanıcı adı") {
-                    TextField("@kullaniciadi", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                Section {
-                    Button("Grok'a sor") {
-                        openGrok("""
-                        @\(cleanName) kullanıcısının herkese açık tweetlerini incele. \
-                        Küfür, tehdit, ırkçılık, nefret söylemi veya taciz içerenleri bul. \
-                        Her biri için: tweet linki, kısa alıntı, X rapor kategorisi \
-                        (Nefret dolu davranış / Taciz / Şiddet içeren konuşma / vb.) ve \
-                        en fazla 250 karakterlik Türkçe rapor açıklaması yaz.
-                        """)
+            ScrollView {
+                VStack(spacing: 16) {
+                    HeroHeader(
+                        icon: "person.text.rectangle",
+                        title: "Hesap taraması",
+                        subtitle: "Grok ile ihlal içeren tweetleri bul"
+                    )
+
+                    Card("Hesap", icon: "at") {
+                        HStack(spacing: 8) {
+                            Text("@").foregroundStyle(.secondary)
+                            TextField("kullaniciadi", text: $username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                        .inputBox()
                     }
-                    .disabled(cleanName.isEmpty)
+
+                    Card("Aranacak içerik", icon: "magnifyingglass") {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
+                            ForEach(ScanTopic.allCases) { topic in
+                                Chip(title: topic.rawValue, selected: topics.contains(topic)) {
+                                    if topics.contains(topic) {
+                                        topics.remove(topic)
+                                    } else {
+                                        topics.insert(topic)
+                                    }
+                                }
+                            }
+                        }
+                        Text("Taranacak tweet sayısı")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Picker("Tweet sayısı", selection: $scanCount) {
+                            ForEach([10, 20, 50, 100], id: \.self) { n in
+                                Text("\(n)").tag(n)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    VStack(spacing: 10) {
+                        Button {
+                            Grok.open(prompt: prompt)
+                            toast = "Prompt kopyalandı, Grok açılıyor"
+                        } label: {
+                            Label("Grok'a sor", systemImage: "sparkles")
+                        }
+                        .buttonStyle(PrimaryButtonStyle())
+                        .disabled(!canSend)
+
+                        Button {
+                            copyToClipboard(prompt)
+                            toast = "Prompt kopyalandı"
+                        } label: {
+                            Label("Sadece prompt'u kopyala", systemImage: "doc.on.doc")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(!canSend)
+                    }
+
+                    Card("Grok'un cevabı", icon: "text.bubble") {
+                        TextEditor(text: $reply)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 180)
+                            .inputBox()
+                        HStack(spacing: 8) {
+                            Button {
+                                reply = UIPasteboard.general.string ?? ""
+                                toast = "Yapıştırıldı"
+                            } label: {
+                                Label("Yapıştır", systemImage: "doc.on.clipboard")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+
+                            Button {
+                                copyToClipboard(reply)
+                                toast = "Kopyalandı"
+                            } label: {
+                                Label("Kopyala", systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .disabled(reply.isEmpty)
+
+                            Button {
+                                reply = ""
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .frame(width: 56)
+                            .disabled(reply.isEmpty)
+                        }
+                    }
+
+                    Text("Grok bazen tweet veya alıntı uydurabilir. Raporlamadan önce her tweeti kendin aç ve kontrol et.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 8)
                 }
-                Section("Grok'un cevabını yapıştır") {
-                    TextEditor(text: $reply).frame(minHeight: 200)
-                    Button("Kopyala") { UIPasteboard.general.string = reply }
-                }
+                .padding(16)
             }
-            .navigationTitle("Tweet Tarama")
+            .scrollDismissesKeyboard(.interactively)
+            .background(AppBackground())
+            .navigationTitle("Tarama")
+            .toast($toast)
         }
     }
 }
 
-// MARK: - 2) Tweet URL -> kategori + 250 karakterlik açıklama
-struct TweetTab: View {
-    @State private var tweetURL = ""
-    @State private var description = ""
+// MARK: - 2) Tek tweet
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section("Tweet linki") {
-                    TextField("https://x.com/.../status/...", text: $tweetURL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                    Button("Rapor açıklaması iste") {
-                        openGrok("""
-                        Şu tweeti incele: \(tweetURL)
-                        X'in rapor kategorilerinden en uygun olanı söyle ve rapor \
-                        açıklama alanına yazılacak, en fazla 250 karakterlik, \
-                        net ve olgusal bir Türkçe metin yaz.
-                        """)
-                    }
-                    .disabled(tweetURL.isEmpty)
-                }
-                Section("Açıklama (\(description.count)/250)") {
-                    TextEditor(text: $description).frame(minHeight: 120)
-                    if description.count > 250 {
-                        Text("250 karakteri aşıyor, kısalt.").foregroundStyle(.red)
-                    }
-                    Button("Kopyala") { UIPasteboard.general.string = description }
-                }
-            }
-            .navigationTitle("Rapor Açıklaması")
-        }
-    }
-}
+struct TweetView: View {
+    @EnvironmentObject private var store: HistoryStore
+    @AppStorage("lang") private var langRaw = ReportLanguage.t
