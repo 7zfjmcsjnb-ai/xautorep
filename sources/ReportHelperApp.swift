@@ -542,4 +542,371 @@ struct ScanView: View {
 
 struct TweetView: View {
     @EnvironmentObject private var store: HistoryStore
-    @AppStorage("lang") private var langRaw = ReportLanguage.t
+    @AppStorage("lang") private var langRaw = ReportLanguage.tr.rawValue
+
+    @State private var urlText = ""
+    @State private var category: ReportCategory = .harassment
+    @State private var description = ""
+    @State private var toast: String?
+
+    private let limit = 250
+
+    private var lang: ReportLanguage { ReportLanguage(rawValue: langRaw) ?? .tr }
+    private var cleanURL: String? { cleanTweetURL(urlText) }
+    private var hasInput: Bool { !urlText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    HeroHeader(
+                        icon: "link",
+                        title: "Tweet raporu",
+                        subtitle: "Kategori seç, açıklamayı hazırla"
+                    )
+
+                    Card("Tweet linki", icon: "link") {
+                        HStack(spacing: 8) {
+                            TextField("https://x.com/.../status/...", text: $urlText)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .keyboardType(.URL)
+                            if hasInput {
+                                Image(systemName: cleanURL != nil ? "checkmark.seal.fill" : "xmark.octagon.fill")
+                                    .foregroundStyle(cleanURL != nil ? Color.green : Color.red)
+                            }
+                            Button {
+                                urlText = UIPasteboard.general.string ?? ""
+                            } label: {
+                                Image(systemName: "doc.on.clipboard")
+                            }
+                        }
+                        .inputBox()
+
+                        if hasInput && cleanURL == nil {
+                            Text("Geçerli bir x.com/.../status/... linki gir.")
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+                    }
+
+                    Card("Rapor kategorisi", icon: "tag") {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8) {
+                            ForEach(ReportCategory.allCases) { cat in
+                                Chip(title: cat.rawValue, selected: category == cat) {
+                                    category = cat
+                                }
+                            }
+                        }
+                    }
+
+                    Button {
+                        if let u = cleanURL {
+                            Grok.open(prompt: PromptBuilder.tweet(url: u, category: category, lang: lang))
+                            toast = "Prompt kopyalandı, Grok açılıyor"
+                        }
+                    } label: {
+                        Label("Grok'tan açıklama iste", systemImage: "sparkles")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(cleanURL == nil)
+
+                    Card("Rapor açıklaması", icon: "text.alignleft") {
+                        TextEditor(text: $description)
+                            .scrollContentBackground(.hidden)
+                            .frame(minHeight: 130)
+                            .inputBox()
+
+                        HStack {
+                            CounterRing(count: description.count, limit: limit)
+                            Text(description.count > limit
+                                 ? "\(description.count - limit) karakter fazla"
+                                 : "\(description.count)/\(limit)")
+                                .font(.footnote)
+                                .foregroundStyle(description.count > limit ? Color.red : Color.secondary)
+                            Spacer()
+                            if description.count > limit {
+                                Button {
+                                    description = description.shortened(to: limit)
+                                    toast = "250 karaktere kısaltıldı"
+                                } label: {
+                                    Label("Kısalt", systemImage: "scissors")
+                                }
+                                .buttonStyle(SecondaryButtonStyle())
+                                .frame(width: 110)
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            Button {
+                                description = UIPasteboard.general.string ?? ""
+                                toast = "Yapıştırıldı"
+                            } label: {
+                                Label("Yapıştır", systemImage: "doc.on.clipboard")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+
+                            Button {
+                                copyToClipboard(description)
+                                toast = "Kopyalandı"
+                            } label: {
+                                Label("Kopyala", systemImage: "doc.on.doc")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                            .disabled(description.isEmpty)
+                        }
+
+                        Button {
+                            if let u = cleanURL {
+                                store.add(url: u, category: category, text: description)
+                                Haptics.success()
+                                toast = "Geçmişe kaydedildi"
+                            }
+                        } label: {
+                            Label("Geçmişe kaydet", systemImage: "tray.and.arrow.down")
+                        }
+                        .buttonStyle(SecondaryButtonStyle())
+                        .disabled(cleanURL == nil || description.isEmpty)
+
+                        if let u = cleanURL, let url = URL(string: u) {
+                            Button {
+                                UIApplication.shared.open(url)
+                            } label: {
+                                Label("Tweeti aç", systemImage: "arrow.up.right.square")
+                            }
+                            .buttonStyle(SecondaryButtonStyle())
+                        }
+                    }
+                }
+                .padding(16)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(AppBackground())
+            .navigationTitle("Tweet")
+            .toast($toast)
+        }
+    }
+}
+
+// MARK: - 3) Geçmiş
+
+struct HistoryView: View {
+    enum Filter: String, CaseIterable, Identifiable {
+        case all = "Hepsi"
+        case pending = "Bekleyen"
+        case done = "Raporlandı"
+        var id: String { rawValue }
+    }
+
+    @EnvironmentObject private var store: HistoryStore
+    @State private var filter: Filter = .all
+    @State private var toast: String?
+
+    private var filtered: [ReportItem] {
+        switch filter {
+        case .all: return store.items
+        case .pending: return store.items.filter { !$0.done }
+        case .done: return store.items.filter { $0.done }
+        }
+    }
+
+    private var exportText: String {
+        store.items.map { "\($0.tweetURL)\n\($0.category.rawValue)\n\($0.text)" }
+            .joined(separator: "\n\n")
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                Picker("Filtre", selection: $filter) {
+                    ForEach(Filter.allCases) { f in
+                        Text(f.rawValue).tag(f)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                if filtered.isEmpty {
+                    VStack(spacing: 10) {
+                        Spacer()
+                        Image(systemName: "tray")
+                            .font(.system(size: 44))
+                            .foregroundStyle(.secondary)
+                        Text("Burada henüz bir şey yok")
+                            .font(.headline)
+                        Text("Tweet sekmesinde hazırladığın açıklamaları\n“Geçmişe kaydet” ile buraya ekleyebilirsin.")
+                            .font(.footnote)
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity)
+                } else {
+                    List {
+                        ForEach(filtered) { item in
+                            HistoryRow(item: item)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .trailing) {
+                                    Button(role: .destructive) {
+                                        store.delete(item.id)
+                                    } label: {
+                                        Label("Sil", systemImage: "trash")
+                                    }
+                                }
+                                .swipeActions(edge: .leading) {
+                                    Button {
+                                        store.toggle(item.id)
+                                    } label: {
+                                        Label(item.done ? "Bekliyor" : "Raporlandı",
+                                              systemImage: item.done ? "arrow.uturn.backward" : "checkmark")
+                                    }
+                                    .tint(.green)
+                                }
+                                .contextMenu {
+                                    Button {
+                                        copyToClipboard(item.text)
+                                        toast = "Açıklama kopyalandı"
+                                    } label: {
+                                        Label("Açıklamayı kopyala", systemImage: "doc.on.doc")
+                                    }
+                                    Button {
+                                        copyToClipboard(item.tweetURL)
+                                        toast = "Link kopyalandı"
+                                    } label: {
+                                        Label("Linki kopyala", systemImage: "link")
+                                    }
+                                    if let url = URL(string: item.tweetURL) {
+                                        Button {
+                                            UIApplication.shared.open(url)
+                                        } label: {
+                                            Label("Tweeti aç", systemImage: "arrow.up.right.square")
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(AppBackground())
+            .navigationTitle("Geçmiş")
+            .toolbar {
+                if !store.items.isEmpty {
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        ShareLink(item: exportText) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                    }
+                }
+            }
+            .toast($toast)
+        }
+    }
+}
+
+struct HistoryRow: View {
+    let item: ReportItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(item.category.rawValue, systemImage: item.category.icon)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.indigo)
+                Spacer()
+                Text(item.done ? "Raporlandı" : "Bekliyor")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background((item.done ? Color.green : Color.orange).opacity(0.18), in: Capsule())
+                    .foregroundStyle(item.done ? Color.green : Color.orange)
+            }
+            Text(item.text.isEmpty ? "(açıklama yok)" : item.text)
+                .font(.subheadline)
+                .lineLimit(4)
+            Text(item.tweetURL)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(item.date.formatted(date: .abbreviated, time: .shortened))
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+// MARK: - 4) Ayarlar
+
+struct SettingsView: View {
+    @EnvironmentObject private var store: HistoryStore
+    @AppStorage("lang") private var langRaw = ReportLanguage.tr.rawValue
+    @AppStorage("scanCount") private var scanCount = 20
+    @State private var confirmClear = false
+
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+        return "\(v) (\(b))"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Rapor dili") {
+                    Picker("Açıklama dili", selection: $langRaw) {
+                        ForEach(ReportLanguage.allCases) { l in
+                            Text(l.label).tag(l.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+
+                Section("Varsayılan tarama") {
+                    Picker("Tweet sayısı", selection: $scanCount) {
+                        ForEach([10, 20, 50, 100], id: \.self) { n in
+                            Text("\(n)").tag(n)
+                        }
+                    }
+                }
+
+                Section("Raporlamadan önce") {
+                    Label("Tweeti kendin açıp oku", systemImage: "eye")
+                    Label("Alıntı ve linkin gerçek olduğunu doğrula", systemImage: "checkmark.shield")
+                    Label("Yalnızca gerçekten kurallara aykırı içeriği raporla", systemImage: "hand.raised")
+                    Label("Açıklamayı kısa ve olgusal tut", systemImage: "text.alignleft")
+                }
+
+                Section("Veri") {
+                    Button("Geçmişi sil", role: .destructive) {
+                        confirmClear = true
+                    }
+                    .disabled(store.items.isEmpty)
+                }
+
+                Section("Hakkında") {
+                    HStack {
+                        Text("Sürüm")
+                        Spacer()
+                        Text(version).foregroundStyle(.secondary)
+                    }
+                    Text("Veriler yalnızca bu cihazda saklanır. Uygulama hiçbir sunucuya bağlanmaz; yalnızca Grok'u hazır prompt ile açar.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppBackground())
+            .navigationTitle("Ayarlar")
+            .alert("Tüm geçmiş silinsin mi?", isPresented: $confirmClear) {
+                Button("Sil", role: .destructive) { store.clear() }
+                Button("Vazgeç", role: .cancel) {}
+            }
+        }
+    }
+}
