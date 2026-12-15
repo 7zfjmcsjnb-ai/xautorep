@@ -4,18 +4,22 @@ import SwiftUI
 struct ReportHelperApp: App {
     @StateObject private var store = HistoryStore()
     @StateObject private var workspace = Workspace()
+    @StateObject private var ai = LocalAI()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(store)
                 .environmentObject(workspace)
+                .environmentObject(ai)
         }
     }
 }
 
 struct ContentView: View {
     @EnvironmentObject private var workspace: Workspace
+    @EnvironmentObject private var store: HistoryStore
+    @EnvironmentObject private var ai: LocalAI
 
     var body: some View {
         TabView(selection: $workspace.selectedTab) {
@@ -36,5 +40,9 @@ struct ContentView: View {
                 .tag(4)
         }
         .tint(.indigo)
+        .onAppear { ai.rebuild(items: store.items) }
+        .onChange(of: store.items) { newItems in
+            ai.rebuild(items: newItems)
+        }
     }
 }
