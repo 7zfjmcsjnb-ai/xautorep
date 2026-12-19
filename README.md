@@ -1,34 +1,70 @@
 # XAutoRep
 
-XAutoRep, X gönderilerini inceleyip rapor açıklaması hazırlamaya ve kişisel rapor sıranı yönetmeye yardımcı olan ücretsiz bir araçtır. iPhone uygulaması ile Windows PC uygulaması birbirinden bağımsızdır.
+X gönderilerini ve DM'leri ayrı akışlarda düzenleyen; rapor açıklaması taslağı, yerel sonuç öğrenmesi ve isteğe bağlı e-posta takibi sunan iPhone ve Windows uygulaması.
 
-> Uygulama X'e rapor göndermez. Her gönderiyi kullanıcı inceler, son kararı verir ve raporu X'in kendi arayüzünden yollar. Toplu raporlama veya otomatik gönderim yoktur.
+**X'e rapor gönderme adımı kullanıcıda kalır.** Uygulama X hesabına giriş yapmaz, toplu/otomatik rapor göndermez ve bir e-postayı doğrulamadan yerel öğrenmeye eklemez.
 
-## Sürümler
+## İndir
 
-| Sürüm | Durum | Kullanım |
-| --- | --- | --- |
-| iPhone / SwiftUI | `sources/` | XcodeGen ile iOS uygulaması oluşturulur. |
-| Windows / PC | `pc/xautorep_pc.py` | Python 3 ile çalışır; bağımlılık kurmadan, Windows'un Tk arayüzünü kullanır. |
+| Platform | İndirme |
+| --- | --- |
+| Windows PC | [XAutoRep-PC.exe](https://github.com/7zfjmcsjnb-ai/xautorep/releases/download/v3.2.0/XAutoRep-PC.exe) |
+| iPhone Swift | [İmzasız IPA](https://github.com/7zfjmcsjnb-ai/xautorep/releases/download/v3.2.0/XAutoRep-iOS-unsigned.ipa) |
 
-Windows'ta kaynak koddan başlatmak için Python 3 kurup `python pc/xautorep_pc.py` çalıştır. Hazır `.exe`, [GitHub Releases](https://github.com/7zfjmcsjnb-ai/xautorep/releases) sayfasında bulunur.
+Tüm sürümler: [GitHub Releases](https://github.com/7zfjmcsjnb-ai/xautorep/releases). iOS IPA imzasızdır; cihaza kurulum için Apple geliştirici imzası ve provisioning gerekir.
 
-## Ücretsiz seçenekler
+## Windows sürümü
 
-- **Tweet metnini alma:** Herkese açık tek gönderide Twitter/X oEmbed servisi kullanılır; X API anahtarı gerekmez. Bu servis her gönderiyi sunmayabilir. PC uygulamasında metni elle yapıştırma seçeneği de var.
-- **Yapay zekâ:** PC'de [Ollama](https://ollama.com/) ve yerel bir model (ör. `gemma3:1b`) kullanabilirsin. Ollama'yı kurduktan sonra `ollama pull gemma3:1b` ile modeli indir ve uygulamadaki model alanına `gemma3:1b` yaz. Yerel kullanım için API anahtarı veya kullanım ücreti yoktur; model indirmek disk alanı ve internet gerektirir.
-- **Başka ücretsiz yol:** Metni ChatGPT, Gemini veya başka bir sohbet aracına kendin kopyalayabilirsin. Ücretsiz kullanım sınırları sağlayıcıya göre değişir; bu uygulama o hesapları veya ücretsiz erişimi garanti etmez.
-- **X API:** Hesap zaman çizelgesi tarama ve bazı ek veriler X API erişimi ister. X'in erişim planı değişebilir ve ücretsiz olmayabilir. PC sürümündeki temel tek gönderi akışı bu anahtara bağlı değildir.
-- **iPhone:** Uygulamada API anahtarlı AI veya web/yapıştırma akışı vardır. AI ve X erişim ücretleri ilgili sağlayıcıya aittir.
+PC uygulaması sekmeli arayüz, genel bakış, gönderi/DM akışları, rapor kuyruğu, yerel AI öğrenmesi, AI sağlayıcı ayarları, IMAP e-posta takibi, kılavuz ve SSS içerir. Kullanım adımları uygulamadaki **Kılavuz ve SSS** sekmesinde ve [Türkçe kullanım kılavuzunda](docs/USER_GUIDE_TR.md) bulunur.
 
-## Veriler ve gizlilik
+Windows kuyruğu `%APPDATA%/XAutoRep/workspace.json` içine kaydedilir. AI API anahtarları ve e-posta uygulama parolası Windows Kimlik Bilgisi Kasası'nda tutulur. E-posta içeriği uygulama dışına yüklenmez. AI sağlayıcısına gönderdiğin metin, seçili harici sağlayıcıya iletilir.
 
-Windows kuyruğu bu bilgisayarda `%APPDATA%/XAutoRep/queue.json` içinde tutulur. Dışa aktarma JSON veya CSV oluşturur. Yerel Ollama seçeneğinde metin bilgisayarda işlenir. Gönderiyi çekmek için yalnızca herkese açık oEmbed isteği yapılır. iPhone uygulamasının geçmişi cihazda saklanır; ayarlara girilen AI anahtarları iOS Keychain'de kalır. Harici AI hizmetine gönderdiğin içeriğin gizlilik koşulları o hizmete aittir.
+### Ücretsiz ve isteğe bağlı AI
 
-## Yayınlar
+- **Ollama yerel model:** [Ollama'yı kur](https://ollama.com/), ardından `ollama pull gemma3:1b` komutuyla modeli indir. Uygulamada sağlayıcıyı “Yerel Ollama” seç ve model adını `gemma3:1b` bırak. İstekler bilgisayarda çalışır; API anahtarı gerekmez. İlk model indirme internet ve disk alanı ister.
+- **Harici sağlayıcılar:** OpenAI, Anthropic, Gemini, OpenRouter, xAI Grok ve OpenAI uyumlu özel adres eklenebilir. Her biri için model ve API anahtarı gerekir; ücret ve ücretsiz kullanım sınırları sağlayıcıya bağlıdır. Sağlayıcılar değişebildiği için güncel model adını kendi panelinden kontrol et.
+- Anahtarları Windows kasasına kaydetmek için Ayarlar sekmesindeki alanı kullan. Anahtar `workspace.json` içine yazılmaz. Harici sağlayıcı bağlantısı isteğe bağlıdır; AI kullanmadan da taslak ve kuyruk yönetilebilir.
 
-`v*` biçimindeki bir Git etiketi, ayrı Windows ve iOS derlemeleri hazırlar. Windows çıktısı bağımsız `.exe` dosyasıdır. iOS çıktısı imzasız IPA'dır; cihazına kurmak için Apple geliştirici imzası/provisioning gerekir. Kaynak kod ve XcodeGen projesi de repoda bulunur.
+### E-posta ile karar takibi
+
+1. **E-posta takibi** sekmesinde IMAP sunucusu, port ve adresi gir.
+2. Sağlayıcının uygulama parolasını kullan; normal hesap parolanı girme. Gmail için IMAP'i etkinleştirmek ve uygulama parolası oluşturmak gerekebilir. Her sağlayıcı IMAP/app password desteklemez.
+3. Uygulama açıkken elle eşitle veya 15 dakikalık kontrolü aç.
+4. Tanınan karar metni ve tek olası rapor eşleşmesi listelenir. E-postayı ve raporlanan hesabı kontrol edip **Seçili e-posta sonucunu kayda uygula** düğmesiyle onayla.
+
+IMAP erişimi salt okunurdur: posta gönderilmez veya silinmez. Uygulama yalnızca X/Twitter göndereniyle eşleşen son 60 e-postayı tarar ve e-posta eşleşmesini otomatik olarak öğrenme etiketi yapmaz. X, rapor türüne göre sonuç bildirmeyebilir; bu nedenle gelen e-posta yokluğu ret anlamına gelmez. [X Yardım Merkezi](https://help.x.com/en/safety-and-security/report-a-post) sonuç alıp almayacağını rapor türüne bağlı olarak belirtir.
+
+### Yerel öğrenme
+
+Kuyrukta bir rapora **Kabul edildi** veya **İşlem yok / reddedildi** etiketi girildiğinde yerel Naive Bayes modeli açıklama metni ve kategorilerdeki örüntüleri öğrenir. Yerel AI sekmesi etiket adetlerini ve seçili kayıt için geçmiş örneklere benzerliği gösterir. Model internet kullanmaz; küçük örnekler güvenilir tahmin değildir, ihlal kararı vermez ve X'in gelecekteki kararını garanti etmez. Etiketleri temizleme düğmesi öğrenme etiketlerini siler, rapor kayıtlarını korur.
+
+## Düz gönderi ve DM
+
+- **Düz gönderi:** `x.com/.../status/...` bağlantısı ekle; herkese açık gönderi metni oEmbed üzerinden alınabilir. Alınamazsa metni kendin yapıştır.
+- **DM / konuşma:** Raporlanan hesabı ve ilgili mesajı elle ekle; DM metni otomatik çekilmez. Konuşmayı X'te açıp ilgili mesajı veya hesabı oradan bildir.
+- Her iki tür için rapor kategorisini ve açıklamayı kontrol et, sonra kuyruğa ekle. Göndermeyi X'in kendi arayüzünde tamamla.
+
+## Kaynak koddan çalıştırma
+
+Python 3 kurulu Windows'ta:
+
+```powershell
+python -m pip install -r requirements.txt
+python pc/xautorep_pc.py
+```
+
+Windows EXE ve iOS IPA, `v*` release dalı/etiketi oluşturulduğunda GitHub Actions tarafından ayrı ayrı derlenip Release'e eklenir.
+
+## Sık sorulanlar
+
+**X raporumu neden otomatik kabul/ret etmiyor?** X her rapor türü için sonuç iletmeyebilir. Uygulama e-postada karar ifadesi bulamazsa sonucu “Karar tanınmadı” gösterir; kuyruğa elle sonuç ekleyebilirsin.
+
+**E-posta sonucunu otomatik öğrenciye ekliyor mu?** Hayır. Olası eşleşmeyi ve karar ifadesini gösterir; yanlış eşleşmeyi önlemek için onayını bekler.
+
+**AI açıklamamın kabul edileceğini garanti eder mi?** Hayır. Harici AI yalnızca taslak oluşturur. Yerel AI geçmiş kayıtlarından basit örüntüler çıkarır; X'in denetim kararlarını bilemez.
+
+**Ücretsiz kullanabilir miyim?** PC uygulaması ve Ollama ile yerel AI ücretsiz kullanılabilir. Harici AI, e-posta sağlayıcısı ve model indirmeleri kendi kullanım şartlarına tabidir.
 
 ## Lisans
 
-Bu proje henüz lisans dosyası içermiyor. Kodun paylaşım ve yeniden kullanım şartlarını belirlemek için bir açık kaynak lisansı eklenmesi önerilir.
+Bu proje henüz lisans dosyası içermiyor.
