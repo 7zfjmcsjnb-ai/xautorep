@@ -1,6 +1,7 @@
 name: Build and publish desktop and iOS releases
 
 on:
+  create:
   push:
     tags:
       - "v*"
@@ -13,6 +14,7 @@ permissions:
 jobs:
   windows:
     name: Windows PC
+    if: github.event_name != 'create' || (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'v'))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +32,7 @@ jobs:
 
   ios:
     name: Swift iOS
+    if: github.event_name != 'create' || (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'v'))
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -54,6 +57,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
+    if: github.event_name != 'create' || (github.event.ref_type == 'branch' && startsWith(github.event.ref, 'v'))
     needs: [windows, ios]
     runs-on: ubuntu-latest
     steps:
@@ -69,6 +73,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
           files: |
             release-assets/XAutoRep-PC.exe
