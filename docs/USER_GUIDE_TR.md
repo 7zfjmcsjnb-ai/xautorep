@@ -88,3 +88,17 @@ Kuyruk ve sonuçlar ekranından CSV veya JSON dışa aktar. Çalışma verisi `%
 **Gönderi metni alınamıyorsa?** Gönderi korunmuş, kaldırılmış veya oEmbed erişimine kapalı olabilir. Metni X'i açıp elle yapıştır.
 
 **E-posta bağlantısı hata veriyor?** Sunucu ve portu, IMAP erişimini, uygulama parolasını ve sağlayıcının app-password desteğini kontrol et.
+
+## 3.3 sürümü: yeni özellikler
+
+### Toplu içe aktarma
+**Rapor hazırla → Toplu içe aktar**: bağlantıları (araya başka yazı karışmış olsa da) yapıştır, kategori seç, *Bul, metinleri çek ve kuyruğa ekle* de. Silinmiş/korumalı gönderiler listelenir ama eklenmez; aynı bağlantı ikinci kez eklenmez. İsteğe bağlı AI taslağı seçilirse her gönderi için ayrı taslak istenir. Hiçbir şey X'e gönderilmez.
+
+### Kuyrukta çalışma düzeni
+1. Arama kutusuyla kaydı bul. 2. **Aç + açıklamayı kopyala**: gönderi tarayıcıda açılır, açıklama panoya girer. 3. Raporu X'te kendin gönder. 4. **Raporladım** de, sonra X'in kararı gelince **Kabul edildi** / **İşlem yok / ret**. Açıklamayı değiştirmek için çift tıkla veya **Düzenle**.
+
+### Ayarlar
+Her sağlayıcının modeli ve adresi ayrı saklanır; anahtar alanını boş bırakırsan kayıtlı anahtar silinmez (silmek için *Bu sağlayıcının anahtarını sil*). Yedekleme zincirini açarsan anahtarı kayıtlı diğer sağlayıcılar sırayla denenir. Gemini 404 verirse model adını güncelle.
+
+### Veri güvenliği
+Kayıtlar atomik yazılır; her gün `backups` klasörüne yedek alınır (son 7). Bozuk kayıt dosyası silinmez, `.corrupt-…` kopyası alınır. Beklenmeyen hatalar `error.log` dosyasına yazılır (Ayarlar → Veri klasörünü aç).

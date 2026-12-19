@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import UIKit
+import UserNotifications
 
 // MARK: - Hata
 
@@ -59,7 +60,7 @@ enum Pref {
 // MARK: - Yapay zekâ sağlayıcıları
 
 enum AIProvider: String, CaseIterable, Identifiable {
-    case openai, anthropic, gemini, grok, openrouter, custom
+    case openai, anthropic, gemini, grok, openrouter, groq, mistral, cerebras, custom
 
     var id: String { rawValue }
 
@@ -70,6 +71,9 @@ enum AIProvider: String, CaseIterable, Identifiable {
         case .gemini: return "Google Gemini"
         case .grok: return "xAI Grok"
         case .openrouter: return "OpenRouter"
+        case .groq: return "Groq (ücretsiz kota)"
+        case .mistral: return "Mistral"
+        case .cerebras: return "Cerebras (ücretsiz kota)"
         case .custom: return "Özel (OpenAI uyumlu)"
         }
     }
@@ -81,6 +85,9 @@ enum AIProvider: String, CaseIterable, Identifiable {
         case .gemini: return "Gemini"
         case .grok: return "Grok"
         case .openrouter: return "OpenRouter"
+        case .groq: return "Groq"
+        case .mistral: return "Mistral"
+        case .cerebras: return "Cerebras"
         case .custom: return "Özel"
         }
     }
@@ -89,9 +96,12 @@ enum AIProvider: String, CaseIterable, Identifiable {
         switch self {
         case .openai: return "gpt-4o-mini"
         case .anthropic: return "claude-haiku-5-5"
-        case .gemini: return "gemini-2.0-flash"
+        case .gemini: return "gemini-3.8-flash"
         case .grok: return "grok-4"
         case .openrouter: return "openai/gpt-4o-mini"
+        case .groq: return "llama-3.3-70b-versatile"
+        case .mistral: return "mistral-small-latest"
+        case .cerebras: return "llama-3.3-70b"
         case .custom: return ""
         }
     }
@@ -101,6 +111,21 @@ enum AIProvider: String, CaseIterable, Identifiable {
         case .openai: return "https://api.openai.com/v1"
         case .grok: return "https://api.x.ai/v1"
         case .openrouter: return "https://openrouter.ai/api/v1"
+        case .groq: return "https://api.groq.com/openai/v1"
+        case .mistral: return "https://api.mistral.ai/v1"
+        case .cerebras: return "https://api.cerebras.ai/v1"
+        default: return ""
+        }
+    }
+
+    /// Ücretsiz kullanım ipucu (kotalar zamanla değişebilir).
+    var freeNote: String {
+        switch self {
+        case .gemini: return "Google AI Studio'dan ücretsiz API anahtarı alınabilir (günlük kota sınırlı)."
+        case .groq: return "console.groq.com üzerinden ücretsiz anahtar alınabilir (kota sınırlı)."
+        case .cerebras: return "cloud.cerebras.ai üzerinden ücretsiz anahtar alınabilir (kota sınırlı)."
+        case .mistral: return "console.mistral.ai üzerinde ücretsiz deneme planı olabilir."
+        case .openrouter: return "Model adı \":free\" ile biten modeller ücretsizdir (ör. bir ...:free modeli)."
         default: return ""
         }
     }
@@ -138,7 +163,7 @@ enum AIProvider: String, CaseIterable, Identifiable {
             return URL(string: short ? "https://x.com/i/grok?text=" + enc : "https://x.com/i/grok")
         case .openrouter:
             return URL(string: "https://openrouter.ai/chat")
-        case .custom:
+        case .groq, .mistral, .cerebras, .custom:
             return nil
         }
     }
@@ -146,12 +171,15 @@ enum AIProvider: String, CaseIterable, Identifiable {
 
 enum Redirect {
     /// Prompt'u panoya kopyalar ve sağlayıcının sohbet sayfasını açar.
-    static func open(provider: AIProvider, prompt: String) {
+    @discardableResult
+    static func open(provider: AIProvider, prompt: String) -> Bool {
         UIPasteboard.general.string = prompt
         Haptics.success()
         if let url = provider.webURL(prompt: prompt) {
             UIApplication.shared.open(url)
+            return true
         }
+        return false
     }
 }
 
@@ -194,6 +222,39 @@ enum AIClient {
         case .anthropic: return try await anthropic(provider: provider, system: system, user: user)
         case .gemini: return try await gemini(provider: provider, system: system, user: user)
         default: return try await openAICompatible(provider: provider, system: system, user: user)
+        }
+    }
+
+    /// Önce seçilen sağlayıcıyı dener (429'da bekleyip tekrar dener); olmazsa
+    /// anahtarı girilmiş diğer sağlayıcılara geçer (Ayarlar'daki yedek seçeneği açıksa).
+    static func completeSmart(primary: AIProvider, system: String, user: String) async throws -> String {
+        do {
+            return try await withRetry(provider: primary, system: system, user: user)
+        } catch {
+            let allowed = UserDefaults.standard.object(forKey: "fallback") as? Bool ?? true
+            if !allowed || Task.isCancelled { throw error }
+            for p in AIProvider.allCases where p != primary && !p.apiKey.isEmpty {
+                if let r = try? await withRetry(provider: p, system: system, user: user) {
+                    return r
+                }
+            }
+            throw error
+        }
+    }
+
+    private static func withRetry(provider: AIProvider, system: String, user: String) async throws -> String {
+        var attempt = 0
+        while true {
+            do {
+                return try await complete(provider: provider, system: system, user: user)
+            } catch let e as AppError {
+                if e.message.contains("HTTP 429") && attempt < 2 && !Task.isCancelled {
+                    attempt += 1
+                    try await Task.sleep(nanoseconds: UInt64(attempt) * 5_000_000_000)
+                    continue
+                }
+                throw e
+            }
         }
     }
 
@@ -631,8 +692,8 @@ enum Analyzer {
         for (n, batch) in batches.enumerated() {
             try Task.checkCancellation()
             progress("Analiz ediliyor \(n + 1)/\(batches.count)…")
-            let reply = try await AIClient.complete(
-                provider: provider,
+            let reply = try await AIClient.completeSmart(
+                primary: provider,
                 system: PromptBuilder.system,
                 user: PromptBuilder.analysis(tweets: batch, topics: topics, lang: lang, hint: hint)
             )
@@ -716,5 +777,32 @@ enum Archive {
 
     static func txt(_ tweets: [TweetRecord]) -> String {
         tweets.map { "[\($0.createdAt)] \($0.url)\n\($0.text)" }.joined(separator: "\n\n----------\n\n")
+    }
+}
+
+// MARK: - Sonuç hatırlatıcısı (yerel bildirim, ücretsiz)
+
+enum Reminders {
+    static var enabled: Bool {
+        UserDefaults.standard.object(forKey: "remind") as? Bool ?? true
+    }
+
+    /// Rapor gönderildikten 48 saat sonra "sonucu gir" hatırlatması planlar.
+    static func schedule(id: UUID) {
+        guard enabled else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Rapor sonucu"
+            content.body = "X raporunu yanıtladı mı? Sonucu gir, Rapor Zekâsı öğrensin."
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 60 * 60 * 48, repeats: false)
+            center.add(UNNotificationRequest(identifier: id.uuidString, content: content, trigger: trigger))
+        }
+    }
+
+    static func cancel(id: UUID) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id.uuidString])
     }
 }

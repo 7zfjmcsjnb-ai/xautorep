@@ -4,6 +4,7 @@ import UIKit
 struct TweetView: View {
     @EnvironmentObject private var store: HistoryStore
     @EnvironmentObject private var ai: LocalAI
+    @EnvironmentObject private var workspace: Workspace
 
     @AppStorage("localAI") private var localAI = true
     @AppStorage("lang") private var langRaw = ReportLanguage.tr.rawValue
@@ -72,6 +73,8 @@ struct TweetView: View {
             .navigationTitle("Tweet")
             .toast($toast)
             .errorAlert($errorText)
+            .onAppear { consumePending() }
+            .onChange(of: workspace.pendingURL) { _ in consumePending() }
         }
     }
 
@@ -312,6 +315,17 @@ struct TweetView: View {
         }
     }
 
+    /// Panodan gelen tweet linkini alır ve otomatik çeker.
+    private func consumePending() {
+        guard let u = workspace.pendingURL else { return }
+        workspace.pendingURL = nil
+        urlText = u
+        tweetText = ""
+        description = ""
+        verdict = nil
+        run { try await fetchTweet() }
+    }
+
     private func fetchTweet() async throws {
         guard let u = cleanURL else {
             throw AppError(message: "Geçerli bir tweet linki gir.")
@@ -331,8 +345,8 @@ struct TweetView: View {
             throw AppError(message: "Tweet metni boş. Çek veya elle yapıştır.")
         }
         status = "\(provider.shortName) değerlendiriyor…"
-        let reply = try await AIClient.complete(
-            provider: provider,
+        let reply = try await AIClient.completeSmart(
+            primary: provider,
             system: PromptBuilder.system,
             user: PromptBuilder.verdict(
                 url: u,
@@ -372,8 +386,10 @@ struct TweetView: View {
                 lang: lang,
                 hint: localAI ? ai.fewShotBlock() : ""
             )
-        Redirect.open(provider: provider, prompt: prompt)
-        toast = "Prompt kopyalandı. \(provider.shortName) açılıyor…"
+        let opened = Redirect.open(provider: provider, prompt: prompt)
+        toast = opened
+            ? "Prompt kopyalandı. \(provider.shortName) açılıyor…"
+            : "Prompt kopyalandı. \(provider.shortName) sohbetine yapıştır."
     }
 
     private func pasteReply() {

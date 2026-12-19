@@ -5,6 +5,8 @@ struct SettingsView: View {
     @EnvironmentObject private var ai: LocalAI
 
     @AppStorage("localAI") private var localAI = true
+    @AppStorage("fallback") private var fallback = true
+    @AppStorage("remind") private var remind = true
     @State private var confirmForget = false
     @AppStorage("lang") private var langRaw = ReportLanguage.tr.rawValue
     @AppStorage("mode") private var mode = "api"
@@ -45,6 +47,11 @@ struct SettingsView: View {
                         ForEach(AIProvider.allCases) { p in
                             Text(p.name).tag(p.rawValue)
                         }
+                    }
+                    if !provider.freeNote.isEmpty {
+                        Text(provider.freeNote)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                     if mode == "api" {
                         DefaultsField(title: "Model", placeholder: provider.defaultModel.isEmpty ? "model adı" : provider.defaultModel, key: provider.modelKey)
@@ -117,6 +124,23 @@ struct SettingsView: View {
                     Text("Rapor Zekâsı")
                 } footer: {
                     Text("Sıra sekmesinde bir raporun sonucunu (X kabul etti / reddetti) girdikçe cihazdaki küçük model öğrenir: yeni tweetler için kabul şansı gösterir, benzer kabul edilmiş açıklamalardan öneri yazar ve en az 2 kabul + 2 ret sonucu olunca tahmin etmeye başlar. Model cihazda çalışır, hiçbir yere gönderilmez. Ancak açıkken, geçmişteki başarılı/başarısız açıklama örnekleri seçtiğin yapay zekâ sağlayıcısına prompt içinde gider.")
+                }
+
+                Section {
+                    Toggle("Hata olursa diğer sağlayıcıları dene", isOn: $fallback)
+                    Toggle("Sonuç hatırlatıcısı (48 saat sonra)", isOn: $remind)
+                } header: {
+                    Text("Otomasyon")
+                } footer: {
+                    Text("Yedek: seçtiğin sağlayıcı hata verir ya da kotası dolarsa, anahtarını girdiğin diğer sağlayıcılara otomatik geçilir (kota hatasında önce bekleyip tekrar dener). Hatırlatıcı: raporladım dediğin kayıtlar için sonucu girmeni hatırlatır; böylece Rapor Zekâsı öğrenir.")
+                }
+
+                Section("Ücretsiz kullanım rehberi") {
+                    Label("Tek tweet: ücretsiz (herkese açık oEmbed)", systemImage: "checkmark.circle")
+                    Label("Çok tweet: Hesap sekmesinde linkleri yapıştır veya Arşiv'den dosya içe aktar", systemImage: "link.badge.plus")
+                    Label("Yapay zekâ: Gemini, Groq, Cerebras ücretsiz kota; OpenRouter'da :free modeller", systemImage: "sparkles")
+                    Label("API anahtarı istemiyorsan Yönlendir modu: ChatGPT/Claude/Grok sohbetini kullanır", systemImage: "arrow.triangle.branch")
+                    Label("Hesap tweetlerini otomatik toplu çekmek X API kredisi ister (ücretli)", systemImage: "creditcard")
                 }
 
                 Section("Rapor dili") {

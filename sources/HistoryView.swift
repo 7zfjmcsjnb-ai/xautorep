@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 struct StepSession: Identifiable {
     let id = UUID()
@@ -22,8 +23,19 @@ struct HistoryView: View {
     @State private var filter: Filter = .pending
     @State private var toast: String?
     @State private var session: StepSession?
+    @State private var query = ""
 
-    private var filtered: [ReportItem] {
+    private var filtered: [ReportItem] { base.filter(matches) }
+
+    private func matches(_ item: ReportItem) -> Bool {
+        let q = query.trimmed.lowercased()
+        if q.isEmpty { return true }
+        return item.text.lowercased().contains(q)
+            || item.tweetURL.lowercased().contains(q)
+            || (item.quote ?? "").lowercased().contains(q)
+    }
+
+    private var base: [ReportItem] {
         switch filter {
         case .all: return store.items
         case .pending: return store.items.filter { !$0.done }
@@ -152,6 +164,7 @@ struct HistoryView: View {
             }
             .background(AppBackground())
             .navigationTitle("Rapor sırası")
+            .searchable(text: $query, prompt: "Ara")
             .toolbar {
                 if !store.items.isEmpty {
                     ToolbarItem(placement: .navigationBarTrailing) {
@@ -382,6 +395,7 @@ struct ArchiveView: View {
 
     @State private var files: [URL] = []
     @State private var toast: String?
+    @State private var showImporter = false
 
     var body: some View {
         NavigationStack {
@@ -438,6 +452,22 @@ struct ArchiveView: View {
             .scrollContentBackground(.hidden)
             .background(AppBackground())
             .navigationTitle("Arşiv")
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                    }
+                }
+            }
+            .fileImporter(
+                isPresented: $showImporter,
+                allowedContentTypes: [.json, .plainText, .commaSeparatedText],
+                allowsMultipleSelection: false
+            ) { result in
+                importFile(result)
+            }
             .toast($toast)
             .onAppear { reload() }
             .refreshable { reload() }
@@ -475,6 +505,28 @@ struct ArchiveView: View {
 
     private func reload() {
         files = Archive.files()
+    }
+
+    /// Dosyalar uygulamasından JSON arşivi veya içinde tweet linkleri olan metin/CSV dosyası alır.
+    private func importFile(_ result: Result<[URL], Error>) {
+        guard case .success(let urls) = result, let url = urls.first else { return }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+
+        if url.pathExtension.lowercased() == "json", let tweets = Archive.load(url) {
+            workspace.tweets = tweets
+            workspace.username = tweets.first?.username ?? ""
+            workspace.findings = []
+            workspace.selectedTab = 0
+            Haptics.success()
+            return
+        }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+            toast = "Dosya okunamadı"
+            return
+        }
+        workspace.pendingLinks = text
+        workspace.selectedTab = 0
     }
 
     private func load(_ url: URL) {

@@ -8,8 +8,8 @@ X gönderilerini ve DM'leri ayrı akışlarda düzenleyen; rapor açıklaması t
 
 | Platform | İndirme |
 | --- | --- |
-| Windows PC | [XAutoRep-PC.exe](https://github.com/7zfjmcsjnb-ai/xautorep/releases/download/v3.2.0/XAutoRep-PC.exe) |
-| iPhone Swift | [İmzasız IPA](https://github.com/7zfjmcsjnb-ai/xautorep/releases/download/v3.2.0/XAutoRep-iOS-unsigned.ipa) |
+| Windows PC | [XAutoRep-PC.exe](https://github.com/7zfjmcsjnb-ai/xautorep/releases/latest/download/XAutoRep-PC.exe) |
+| iPhone Swift | [İmzasız IPA](https://github.com/7zfjmcsjnb-ai/xautorep/releases/latest/download/XAutoRep-iOS-unsigned.ipa) |
 
 Tüm sürümler: [GitHub Releases](https://github.com/7zfjmcsjnb-ai/xautorep/releases). iOS IPA imzasızdır; cihaza kurulum için Apple geliştirici imzası ve provisioning gerekir.
 
@@ -22,7 +22,8 @@ Windows kuyruğu `%APPDATA%/XAutoRep/workspace.json` içine kaydedilir. AI API a
 ### Ücretsiz ve isteğe bağlı AI
 
 - **Ollama yerel model:** [Ollama'yı kur](https://ollama.com/), ardından `ollama pull gemma3:1b` komutuyla modeli indir. Uygulamada sağlayıcıyı “Yerel Ollama” seç ve model adını `gemma3:1b` bırak. İstekler bilgisayarda çalışır; API anahtarı gerekmez. İlk model indirme internet ve disk alanı ister.
-- **Harici sağlayıcılar:** OpenAI, Anthropic, Gemini, OpenRouter, xAI Grok ve OpenAI uyumlu özel adres eklenebilir. Her biri için model ve API anahtarı gerekir; ücret ve ücretsiz kullanım sınırları sağlayıcıya bağlıdır. Sağlayıcılar değişebildiği için güncel model adını kendi panelinden kontrol et.
+- **Ücretsiz katmanı olanlar:** Google Gemini (`gemini-3.8-flash`), Groq, Cerebras, OpenRouter (`:free` modeller), Mistral. Her sağlayıcının modeli/adresi ayrı hatırlanır; **“Başarısız olursa sıradaki sağlayıcıyı dene”** ile anahtarı kayıtlı olanlar sırayla denenir.
+- **Diğer sağlayıcılar:** OpenAI, Anthropic, xAI Grok ve OpenAI uyumlu özel adres eklenebilir. Her biri için model ve API anahtarı gerekir; ücret ve ücretsiz kullanım sınırları sağlayıcıya bağlıdır. Sağlayıcılar değişebildiği için güncel model adını kendi panelinden kontrol et.
 - Anahtarları Windows kasasına kaydetmek için Ayarlar sekmesindeki alanı kullan. Anahtar `workspace.json` içine yazılmaz. Harici sağlayıcı bağlantısı isteğe bağlıdır; AI kullanmadan da taslak ve kuyruk yönetilebilir.
 
 ### E-posta ile karar takibi
@@ -38,11 +39,35 @@ IMAP erişimi salt okunurdur: posta gönderilmez veya silinmez. Uygulama yalnız
 
 Kuyrukta bir rapora **Kabul edildi** veya **İşlem yok / reddedildi** etiketi girildiğinde yerel Naive Bayes modeli açıklama metni ve kategorilerdeki örüntüleri öğrenir. Yerel AI sekmesi etiket adetlerini ve seçili kayıt için geçmiş örneklere benzerliği gösterir. Model internet kullanmaz; küçük örnekler güvenilir tahmin değildir, ihlal kararı vermez ve X'in gelecekteki kararını garanti etmez. Etiketleri temizleme düğmesi öğrenme etiketlerini siler, rapor kayıtlarını korur.
 
+## 3.3.0 ile gelenler
+
+**Hata düzeltmeleri (PC):** e-posta taramasında çöküş (`decode_header` çakışması), AI anahtarının bulunamaması, boş alan bırakınca kayıtlı anahtarın silinmesi, her sağlayıcıda aynı modelin kalması, arka plan iş parçacığından arayüze güvensiz erişim, eski kayıtlarda `id` yokluğu nedeniyle kuyruğun açılmaması, bozuk `workspace.json`'un sessizce sıfırlanması, CSV formül enjeksiyonu, Gemini anahtarının URL'de gitmesi, DPI/tema bozuklukları, Windows kasası paketleme sorunları, çift tetiklenen release iş akışı.
+
+**Yeni özellikler (PC):**
+- **Toplu içe aktar:** karışık metinden tüm gönderi bağlantılarını bulur, herkese açık metinleri (X API/kredi gerektirmeden, resmî oEmbed) çeker, kuyruğa ekler; isteğe bağlı AI taslağı.
+- Kuyrukta **arama**, **Düzenle** (açıklama/kategori/hesap), **Aç + açıklamayı kopyala**, **JSON içe aktar**, e-postayı elle eşleştirme.
+- Canlı 250 karakter sayacı ve **kısalt** düğmesi; AI “ihlal görünmüyor” derse açıklama kutusuna ret metni yazılmaz.
+- TR/EN taslak dili, sağlayıcı yedekleme zinciri, yerel modelden üslup örneği, leave-one-out doğruluk göstergesi.
+- Atomik kayıt, günlük otomatik yedek, `error.log` hata günlüğü, kaydırılabilir formlar.
+
+**iPhone:** Panodaki X bağlantısı algılama, bağlantılardan ücretsiz içe aktarma, dosya içe aktarma, 429'da yeniden deneme + sağlayıcı yedekleme, 48 saatlik hatırlatma, geçmişte arama; Gemini varsayılan modeli `gemini-3.8-flash`.
+
+**Windows uyarısı:** exe imzasızdır; SmartScreen “bilinmeyen yayıncı” gösterirse *Ek bilgi → Yine de çalıştır* seç.
+
 ## Düz gönderi ve DM
 
 - **Düz gönderi:** `x.com/.../status/...` bağlantısı ekle; herkese açık gönderi metni oEmbed üzerinden alınabilir. Alınamazsa metni kendin yapıştır.
 - **DM / konuşma:** Raporlanan hesabı ve ilgili mesajı elle ekle; DM metni otomatik çekilmez. Konuşmayı X'te açıp ilgili mesajı veya hesabı oradan bildir.
 - Her iki tür için rapor kategorisini ve açıklamayı kontrol et, sonra kuyruğa ekle. Göndermeyi X'in kendi arayüzünde tamamla.
+
+## Testler
+
+```powershell
+python tests/test_core.py pc
+python tests/test_gui_smoke.py pc
+```
+
+Bu testler her push'ta GitHub Actions'ta da çalışır (`ci.yml`).
 
 ## Kaynak koddan çalıştırma
 

@@ -23,6 +23,7 @@ struct ScanView: View {
     @State private var errorText: String?
     @State private var webIndex = 0
     @State private var lastFile: URL?
+    @State private var linksText = ""
 
     private var provider: AIProvider { AIProvider(rawValue: providerRaw) ?? .openai }
     private var lang: ReportLanguage { ReportLanguage(rawValue: langRaw) ?? .tr }
@@ -58,6 +59,7 @@ struct ScanView: View {
                     )
 
                     accountCard
+                    importCard
                     topicsCard
                     modeCard
 
@@ -90,7 +92,9 @@ struct ScanView: View {
             .errorAlert($errorText)
             .onAppear {
                 if username.isEmpty { username = workspace.username }
+                consumeLinks()
             }
+            .onChange(of: workspace.pendingLinks) { _ in consumeLinks() }
         }
     }
 
@@ -118,6 +122,34 @@ struct ScanView: View {
             }
             Toggle("Yanıtları dahil et", isOn: $includeReplies)
             Toggle("Retweetleri dahil et", isOn: $includeRetweets)
+        }
+    }
+
+    private var importCard: some View {
+        Card("Linklerden içe aktar (ücretsiz)", icon: "link.badge.plus") {
+            TextEditor(text: $linksText)
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 100)
+                .inputBox()
+            Text("Tweet linklerini alt alta yapıştır. Herkese açık oEmbed ile çekilir, X API kredisi gerekmez. Silinmiş veya korumalı tweetler çekilemez.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button {
+                    linksText = UIPasteboard.general.string ?? ""
+                } label: {
+                    Label("Yapıştır", systemImage: "doc.on.clipboard")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+
+                Button {
+                    run { try await doImportLinks() }
+                } label: {
+                    Label("İçe aktar", systemImage: "arrow.down.circle")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(busy || linksText.trimmed.isEmpty)
+            }
         }
     }
 
@@ -331,6 +363,60 @@ struct ScanView: View {
         if let note = result.note { errorText = note }
     }
 
+    /// Dosyadan gelen linkleri otomatik içe aktarır.
+    private func consumeLinks() {
+        guard let t = workspace.pendingLinks else { return }
+        workspace.pendingLinks = nil
+        linksText = t
+        run { try await doImportLinks() }
+    }
+
+    private func extractTweetURLs(_ text: String) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        guard let re = try? NSRegularExpression(pattern: "https?://[^\\s\"'<>,\\])]+") else { return [] }
+        let ns = text as NSString
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            let raw = ns.substring(with: m.range)
+            if let u = cleanTweetURL(raw), !seen.contains(u) {
+                seen.insert(u)
+                out.append(u)
+            }
+        }
+        return Array(out.prefix(100))
+    }
+
+    /// Yapıştırılan tweet linklerini tek tek çeker (token/kredi yoksa oEmbed kullanılır).
+    private func doImportLinks() async throws {
+        let urls = extractTweetURLs(linksText)
+        guard !urls.isEmpty else {
+            throw AppError(message: "Geçerli tweet linki bulunamadı.")
+        }
+        var out: [TweetRecord] = []
+        var failed = 0
+        for (i, u) in urls.enumerated() {
+            try Task.checkCancellation()
+            status = "Tweet çekiliyor \(i + 1)/\(urls.count)…"
+            do {
+                out.append(try await XClient.fetchTweet(url: u))
+            } catch {
+                failed += 1
+            }
+        }
+        guard !out.isEmpty else {
+            throw AppError(message: "Hiçbir tweet çekilemedi (silinmiş veya korumalı olabilir).")
+        }
+        let name = out.first?.username ?? "karisik"
+        workspace.username = name
+        workspace.tweets = out
+        workspace.findings = []
+        webIndex = 0
+        lastFile = Archive.save(username: name, tweets: out)
+        Haptics.success()
+        toast = "\(out.count) tweet içe aktarıldı"
+        if failed > 0 { errorText = "\(failed) link çekilemedi." }
+    }
+
     private func doAnalyze() async throws {
         guard !workspace.tweets.isEmpty else {
             throw AppError(message: "Önce tweetleri çek veya Arşiv sekmesinden bir dosya yükle.")
@@ -360,8 +446,10 @@ struct ScanView: View {
                 lang: lang,
                 hint: localAI ? ai.fewShotBlock() : ""
             )
-        Redirect.open(provider: provider, prompt: prompt)
-        toast = "Prompt kopyalandı. \(provider.shortName) açılıyor…"
+        let opened = Redirect.open(provider: provider, prompt: prompt)
+        toast = opened
+            ? "Prompt kopyalandı. \(provider.shortName) açılıyor…"
+            : "Prompt kopyalandı. \(provider.shortName) sohbetine yapıştır."
     }
 
     private func pasteAndParse() {

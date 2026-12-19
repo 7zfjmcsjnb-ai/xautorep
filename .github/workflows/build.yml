@@ -1,6 +1,9 @@
 name: Build IPA
 on:
   push:
+    branches-ignore: ["v*"]   # v* dalları release.yml tarafından derlenir
+    tags-ignore: ["v*"]
+    paths-ignore: ["pc/**", "tests/**", "docs/**", "**.md", "requirements.txt", ".github/workflows/ci.yml"]
   workflow_dispatch:
 jobs:
   build:

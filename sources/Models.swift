@@ -96,6 +96,9 @@ final class Workspace: ObservableObject {
     @Published var username = ""
     @Published var tweets: [TweetRecord] = []
     @Published var findings: [Finding] = []
+    /// Panodan / dosyadan gelen ve ilgili sekmenin işleyeceği bekleyen girdiler.
+    @Published var pendingURL: String? = nil
+    @Published var pendingLinks: String? = nil
 }
 
 // MARK: - Rapor sırası deposu (UserDefaults)
@@ -126,18 +129,28 @@ final class HistoryStore: ObservableObject {
     func toggle(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].done.toggle()
+        if items[i].done {
+            Reminders.schedule(id: id)
+        } else {
+            Reminders.cancel(id: id)
+        }
     }
 
     func markDone(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        let wasDone = items[i].done
         items[i].done = true
+        if !wasDone { Reminders.schedule(id: id) }
     }
 
     /// Raporun sonucunu kaydeder (nil = temizle). Sonuç girilen rapor "raporlandı" sayılır.
     func setOutcome(_ id: UUID, _ outcome: String?) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].outcome = outcome
-        if outcome != nil { items[i].done = true }
+        if outcome != nil {
+            items[i].done = true
+            Reminders.cancel(id: id)
+        }
     }
 
     func clearOutcomes() {
