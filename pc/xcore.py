@@ -260,22 +260,24 @@ def ai_complete(provider_name: str, model: str, base_url: str, api_key: str, pro
 
 def ai_complete_chain(chain: list[dict], prompt: str, on_note: Callable[[str], None] | None = None,
                       sleep: Callable[[float], None] = time.sleep) -> tuple[str, str]:
-    """Sırayla sağlayıcıları dener. 429'da bir kez bekleyip tekrar dener.
+    """Sırayla sağlayıcıları dener. 429/503'te iki kez bekleyip tekrar dener.
     chain: [{"name","model","base","key"}]. (yanıt, kullanılan_sağlayıcı) döndürür."""
     if not chain:
         raise ValueError("Kullanılabilir AI sağlayıcısı yok. Ayarlar sekmesinden bir sağlayıcı seç / anahtar kaydet.")
     errors = []
     for entry in chain:
-        for attempt in range(2):
+        for attempt in range(3):
             try:
                 text = ai_complete(entry["name"], entry["model"], entry["base"], entry["key"], prompt)
                 return text, entry["name"]
             except RuntimeError as exc:
                 msg = str(exc)
-                if attempt == 0 and "HTTP 429" in msg:
+                # 429 (limit) ve 503 (yoğunluk) geçicidir: biraz bekleyip tekrar dene
+                if attempt < 2 and ("HTTP 429" in msg or "HTTP 503" in msg):
+                    wait = 4 * (attempt + 1)
                     if on_note:
-                        on_note(f"{entry['name']}: limit, 5 sn bekleniyor…")
-                    sleep(5)
+                        on_note(f"{entry['name']}: sunucu yoğun/limit, {wait} sn sonra tekrar denenecek…")
+                    sleep(wait)
                     continue
                 errors.append(f"{entry['name']}: {msg}")
                 break

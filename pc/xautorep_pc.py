@@ -214,7 +214,10 @@ class XAutoRepPC(tk.Tk):
             pass
 
     def _on_wheel(self, event):
-        widget = self.winfo_containing(event.x_root, event.y_root)
+        try:
+            widget = self.winfo_containing(event.x_root, event.y_root)
+        except (KeyError, tk.TclError):
+            return  # açılır liste (combobox 'popdown') gibi kayıtsız pencereler
         if widget is None or widget.winfo_class() in ("Text", "Treeview", "TCombobox", "Listbox"):
             return
         node = widget
@@ -750,8 +753,7 @@ class XAutoRepPC(tk.Tk):
         if not self.save_ai():
             return
         entry = self._entry_for(self.provider_var.get())
-        self._async(lambda p: core.ai_complete(entry["name"], entry["model"], entry["base"], entry["key"],
-                                               "Sadece TAMAM yaz."),
+        self._async(lambda p: core.ai_complete_chain([entry], "Sadece TAMAM yaz.", p)[0],
                     lambda value: messagebox.showinfo("AI bağlantısı", "Bağlantı başarılı: " + value[:100]),
                     "AI bağlantısı test ediliyor")
 

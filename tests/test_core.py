@@ -78,7 +78,7 @@ except RuntimeError as e: print(e); assert "Ollama" in str(e)
 # fallback chain: 429 -> bekle -> yine 429 -> sıradaki
 slept=[]
 chain=[{"name":"OpenAI","model":"m","base":B+"/fail429","key":"k"},{"name":"Groq","model":"m","base":B,"key":"k"}]
-txt,used=c.ai_complete_chain(chain,"p",None,slept.append); assert txt=="oai ok" and used=="Groq" and slept==[5], (txt,used,slept)
+txt,used=c.ai_complete_chain(chain,"p",None,slept.append); assert txt=="oai ok" and used=="Groq" and slept==[4,8], (txt,used,slept)
 try: c.ai_complete_chain([{"name":"OpenAI","model":"m","base":B+"/fail429","key":"k"}],"p",None,lambda s:None); assert 0
 except RuntimeError as e: assert "429" in str(e)
 print("ALL CORE TESTS OK")
